@@ -220,6 +220,24 @@ header{background:var(--surface);border-bottom:1px solid var(--border);padding:1
 .comp-row{display:grid;grid-template-columns:1fr 80px 80px auto;gap:8px;align-items:center;margin-bottom:6px;}
 .comp-row input{font-size:13px;padding:6px 10px;}
 </style>
+
+<script>
+window.GROOVEOPS_GOOGLE_MAPS_KEY='AIzaSyD2Ta41Ys_uPxQbWmtPI6E8z2sruNmMtBg';
+window.productionGooglePlacesReady=false;
+window.productionLoadGooglePlaces=function(){
+ if(window.productionGooglePlacesReady)return Promise.resolve();
+ if(window.productionGooglePlacesLoading)return window.productionGooglePlacesLoading;
+ window.productionGooglePlacesLoading=new Promise(function(resolve,reject){
+  var script=document.createElement('script');
+  script.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(window.GROOVEOPS_GOOGLE_MAPS_KEY)+'&libraries=places&v=weekly';
+  script.async=true;script.defer=true;
+  script.onload=function(){window.productionGooglePlacesReady=true;resolve();};
+  script.onerror=function(){reject(new Error('Google Maps failed to load. Check API key restrictions, billing, and enabled APIs.'));};
+  document.head.appendChild(script);
+ });
+ return window.productionGooglePlacesLoading;
+};
+</script>
 </head>
 <body>
 
@@ -675,9 +693,27 @@ function productionEnsurePlan(eventId){
 
 var productionPlannerDate='';
 
+
+function productionInitAddressAutocomplete(eventId){
+ var id=sid(eventId),input=document.getElementById('pdeAddress_'+id),status=document.getElementById('pdeAddressStatus_'+id);
+ if(!input||input.dataset.autocompleteReady==='1')return;
+ input.dataset.autocompleteReady='1';
+ productionLoadGooglePlaces().then(function(){
+  if(!window.google||!google.maps||!google.maps.places)throw new Error('Google Places library did not initialize.');
+  var ac=new google.maps.places.Autocomplete(input,{types:['address'],fields:['formatted_address','geometry','address_components','place_id']});
+  ac.addListener('place_changed',function(){
+   var place=ac.getPlace();
+   if(!place||!place.geometry||!place.geometry.location){if(status)status.textContent='Select an address from the suggestions.';return;}
+   input.value=place.formatted_address||input.value;
+   document.getElementById('pdeLat_'+id).value=place.geometry.location.lat();
+   document.getElementById('pdeLng_'+id).value=place.geometry.location.lng();
+   if(status)status.textContent='Address selected ✓';
+  });
+ }).catch(function(err){if(status)status.textContent=err.message||'Address suggestions unavailable.';});
+}
 function productionSaveEventDetails(eventId){
  var e=findEv(eventId);if(!e)return;
- var patch={venue_address:(document.getElementById('pdeAddress_'+sid(eventId))||{}).value||'',production_load_in_time:(document.getElementById('pdeLoadIn_'+sid(eventId))||{}).value||null,production_end_time:(document.getElementById('pdeEnd_'+sid(eventId))||{}).value||null,production_notes:(document.getElementById('pdeNotes_'+sid(eventId))||{}).value||''};
+ var patch={venue_address:(document.getElementById('pdeAddress_'+sid(eventId))||{}).value||'',venue_latitude:(document.getElementById('pdeLat_'+sid(eventId))||{}).value?parseFloat(document.getElementById('pdeLat_'+sid(eventId)).value):null,venue_longitude:(document.getElementById('pdeLng_'+sid(eventId))||{}).value?parseFloat(document.getElementById('pdeLng_'+sid(eventId)).value):null,production_load_in_time:(document.getElementById('pdeLoadIn_'+sid(eventId))||{}).value||null,production_end_time:(document.getElementById('pdeEnd_'+sid(eventId))||{}).value||null,production_notes:(document.getElementById('pdeNotes_'+sid(eventId))||{}).value||''};
  var btn=document.getElementById('pdeSave_'+sid(eventId));if(btn){btn.disabled=true;btn.textContent='Saving…';}
  sb.from('events').update(patch).eq('id',eventId).select().single().then(function(r){if(r.error)throw r.error;var ix=C.events.findIndex(function(x){return sid(x.id)===sid(eventId);});if(ix>=0)C.events[ix]=Object.assign({},C.events[ix],r.data);renderProduction();}).catch(function(err){showErr('Could not save production details: '+(err.message||String(err)));if(btn){btn.disabled=false;btn.textContent='Save event details';}});
 }
@@ -692,7 +728,7 @@ function productionPlannerRenderDay(){
  else if(!dated.length)html+='<div style="color:var(--muted);font-size:13px">No active events are scheduled for this date.</div>';
  dated.forEach(function(e){
   var id=sid(e.id),eq=(e.main_equip||[]).concat(e.sec_equip||[]).filter(function(x){return x&&x.name;});
-  html+='<div style="padding:12px 0;border-top:1px solid var(--border)"><div style="font-weight:650">'+esc(e.name||'Untitled event')+'</div><div style="font-size:12px;color:var(--muted);margin:3px 0 9px">'+esc(e.venue||'Venue not entered')+' · Start: '+esc(e.time||'Not entered')+'</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:9px"><label>Full venue address<input id="pdeAddress_'+id+'" value="'+esc(e.venue_address||'')+'" placeholder="Street, city, state"></label><label>Load-in / access time<input id="pdeLoadIn_'+id+'" type="time" value="'+esc(e.production_load_in_time||'')+'"></label><label>Event end time<input id="pdeEnd_'+id+'" type="time" value="'+esc(e.production_end_time||'')+'"></label></div><div style="margin-top:9px"><div style="font-size:12px;font-weight:600;margin-bottom:4px">Existing event equipment</div>';
+  html+='<div style="padding:12px 0;border-top:1px solid var(--border)"><div style="font-weight:650">'+esc(e.name||'Untitled event')+'</div><div style="font-size:12px;color:var(--muted);margin:3px 0 9px">'+esc(e.venue||'Venue not entered')+' · Start: '+esc(e.time||'Not entered')+'</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:9px"><label>Full venue address<input id="pdeAddress_'+id+'" value="'+esc(e.venue_address||'')+'" placeholder="Start typing street address…" autocomplete="off" onfocus="productionInitAddressAutocomplete(\''+id+'\')"><input type="hidden" id="pdeLat_'+id+'" value="'+(e.venue_latitude||'')+'"><input type="hidden" id="pdeLng_'+id+'" value="'+(e.venue_longitude||'')+'"><span id="pdeAddressStatus_'+id+'" style="display:block;font-size:10px;color:var(--muted);margin-top:3px">Choose a Google suggestion to save map coordinates.</span></label><label>Load-in / access time<input id="pdeLoadIn_'+id+'" type="time" value="'+esc(e.production_load_in_time||'')+'"></label><label>Event end time<input id="pdeEnd_'+id+'" type="time" value="'+esc(e.production_end_time||'')+'"></label></div><div style="margin-top:9px"><div style="font-size:12px;font-weight:600;margin-bottom:4px">Existing event equipment</div>';
   if(eq.length)html+=eq.map(function(x){return '<div style="font-size:12px;color:var(--muted)">'+esc(x.name)+(x.qty?' × '+esc(x.qty):'')+'</div>';}).join('');
   else html+='<div style="font-size:12px;color:var(--muted)">No equipment listed on this event.</div>';
   html+='</div><label style="display:block;margin-top:9px">Production notes<textarea id="pdeNotes_'+id+'" rows="2" placeholder="Setup requirements, venue restrictions, special instructions…">'+esc(e.production_notes||'')+'</textarea></label><div style="display:flex;gap:8px;align-items:center;margin-top:9px;flex-wrap:wrap"><button id="pdeSave_'+id+'" class="btn btn-sm" onclick="productionSaveEventDetails(\''+id+'\')">Save event details</button><button class="btn btn-sm btn-outline" onclick="openProductionEvent(\''+id+'\')">Open event workspace</button><span style="font-size:11px;color:var(--muted)">'+esc(e.type||'')+'</span></div></div>';
