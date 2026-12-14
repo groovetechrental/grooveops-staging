@@ -672,21 +672,52 @@ function productionEnsurePlan(eventId){
   var existing=productionPlanFor(eventId);if(existing)return Promise.resolve(existing);
   return sb.from('production_plans').insert({event_id:eventId}).select().single().then(function(r){if(r.error)throw r.error;C.productionPlans.push(r.data);return r.data;});
 }
+
+var productionPlannerDate='';
+function productionPlannerRenderDay(){
+  var dated=C.events.filter(function(e){return e.status!=='cancelled'&&String(e.date||'')===productionPlannerDate;}).sort(function(a,b){return String(a.time||'').localeCompare(String(b.time||''));});
+  var dateLabel=productionPlannerDate?new Date(productionPlannerDate+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}):'Choose a production date';
+  var crew=C.productionStaff.filter(function(x){return x.active!==false;});
+  var vehicles=C.productionVehicles.filter(function(x){return x.active!==false;});
+  var html='<div class="card" style="margin-bottom:14px;padding:16px">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><div style="font-size:18px;font-weight:700">Daily Planner</div><div style="font-size:12px;color:var(--muted)">Bring every event, person, and vehicle for one operating day into a single plan.</div></div>'+
+    '<label style="min-width:210px">Production date<input type="date" value="'+esc(productionPlannerDate)+'" onchange="productionPlannerDate=this.value;renderProduction()" style="margin-top:5px"></label></div>'+
+    '<div style="margin-top:10px;font-size:13px;color:var(--muted)">'+esc(dateLabel)+' · '+dated.length+' event'+(dated.length===1?'':'s')+'</div></div>';
+  html+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px">';
+  html+='<div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:10px">Events for this day</div>';
+  if(!productionPlannerDate)html+='<div style="color:var(--muted);font-size:13px">Choose a date to load its events.</div>';
+  else if(!dated.length)html+='<div style="color:var(--muted);font-size:13px">No active events are currently scheduled for this date. Add events in the Events tab or choose another date.</div>';
+  dated.forEach(function(e){html+='<div style="padding:10px 0;border-top:1px solid var(--border)"><div style="font-weight:650">'+esc(e.name||'Untitled event')+'</div><div style="font-size:12px;color:var(--muted)">'+esc(e.venue||'Venue not entered')+' · '+esc(e.time||'Event time not entered')+'</div><div style="display:flex;gap:8px;align-items:center;margin-top:7px"><button class="btn btn-sm" onclick="openProductionEvent(\''+sid(e.id)+'\')">Open event details</button><span style="font-size:11px;color:var(--muted)">'+esc(e.type||'')+'</span></div></div>';});
+  html+='</div>';
+  html+='<div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:10px">Available crew pool</div>';
+  if(!crew.length)html+='<div style="font-size:13px;color:var(--muted)">No active crew members yet. Add people in the Production crew tools.</div>';
+  crew.forEach(function(p){html+='<div style="padding:6px 0;border-top:1px solid var(--border);font-size:13px">'+esc(p.name)+'</div>';});
+  html+='<div style="font-size:11px;color:var(--muted);margin-top:8px">This is the active staff roster. Day-specific availability will be collected in the next input step.</div></div>';
+  html+='<div class="card" style="padding:14px"><div style="font-weight:700;margin-bottom:10px">Vehicle pool</div>';
+  if(!vehicles.length)html+='<div style="font-size:13px;color:var(--muted)">No vehicles in the directory yet. Add company, personal, or rental vehicles in Logistics.</div>';
+  vehicles.forEach(function(v){html+='<div style="padding:7px 0;border-top:1px solid var(--border)"><div style="font-size:13px;font-weight:600">'+esc(v.name)+'</div><div style="font-size:11px;color:var(--muted)">'+esc((v.ownership_type||'').replace('_',' '))+' · '+esc((v.vehicle_type||'').replace('_',' '))+(v.capacity_notes?' · '+esc(v.capacity_notes):'')+'</div></div>';});
+  html+='<div style="font-size:11px;color:var(--muted);margin-top:8px">The directory shows potential vehicles; date-specific availability and driver assignments come next.</div></div></div>';
+  html+='<div class="card" style="padding:14px"><div style="font-weight:700">Planning inputs still needed</div><div style="font-size:12px;color:var(--muted);margin-top:5px">For each event: load-in/access time, event start and end, full venue address, equipment and quantities. For the day: crew availability, vehicle availability, driver restrictions, and shop departure point. Existing event details will be reused wherever available.</div></div>';
+  return html;
+}
+
 function renderProduction(){
   productionEventId=null;
   var events=C.events.slice().filter(function(e){return e.status!=='cancelled';}).sort(function(a,b){return String(a.date||'').localeCompare(String(b.date||''));});
   var today=new Date().toISOString().slice(0,10);
   var upcoming=events.filter(function(e){return !e.date||e.date>=today;});
+  if(!productionPlannerDate){var next=upcoming.find(function(e){return !!e.date;});productionPlannerDate=next?String(next.date):today;}
   var plans=C.productionPlans;
   var ready=plans.filter(function(p){return p.readiness_status==='ready';}).length;
   var needs=plans.filter(function(p){return p.readiness_status==='needs_attention';}).length;
-  var html='<div class="page-header"><div><div class="page-title">Production</div><div class="page-subtitle">Plan events, crew, equipment, schedules, and transportation in one place.</div></div></div>'+
+  var html='<div class="page-header"><div><div class="page-title">Production</div><div class="page-subtitle">AI-assisted daily scheduling across events, crew, equipment, and transportation.</div></div></div>'+
     '<div class="stats-grid">'+sc('Upcoming Events',upcoming.length,'amber')+sc('Plans Created',plans.length,'')+sc('Ready',ready,'green')+sc('Needs Attention',needs,needs?'amber':'')+'</div>'+
-    sh('Production Board','<button class="btn btn-sm btn-outline" onclick="productionRefresh()">↻ Refresh</button>')+
+    productionPlannerRenderDay()+
+    sh('All Upcoming Events','<button class="btn btn-sm btn-outline" onclick="productionRefresh()">↻ Refresh</button>')+
     '<div class="card" style="padding:0;overflow:hidden"><table class="tbl"><thead><tr><th>Event</th><th>Date</th><th>Venue</th><th>Production Status</th><th>Readiness</th><th></th></tr></thead><tbody>';
   if(!upcoming.length)html+='<tr><td colspan="6" style="text-align:center;padding:30px;color:var(--muted)">No upcoming events found. Add an event in Events to start planning.</td></tr>';
   upcoming.forEach(function(e){var p=productionPlanFor(e.id);var status=p?productionStatusLabel(p.status):'Not started';var readiness=p?p.readiness_status:'not_started';var rlabel=readiness==='ready'?'Ready':readiness==='needs_attention'?'Needs attention':'Not started';html+='<tr><td><strong>'+esc(e.name||'Untitled event')+'</strong><div style="font-size:11px;color:var(--muted)">'+esc(e.type||'')+'</div></td><td>'+esc(fmtD(e.date))+'</td><td>'+esc(e.venue||'—')+'</td><td>'+statusBadge(p?p.status:'upcoming')+' <span style="font-size:11px;color:var(--muted)">'+status+'</span></td><td>'+rlabel+'</td><td><button class="btn btn-sm" onclick="openProductionEvent(\''+sid(e.id)+'\')">Open Plan →</button></td></tr>';});
-  html+='</tbody></table></div><div style="margin-top:12px;color:var(--muted);font-size:12px">The board uses existing GrooveOps events. Opening an event creates its production plan if one does not already exist.</div>';
+  html+='</tbody></table></div><div style="margin-top:12px;color:var(--muted);font-size:12px">Daily Planner is the coordination layer. Individual event workspaces remain available for detailed run-of-show and production records.</div>';
   document.getElementById('mc').innerHTML=html;
 }
 function productionRefresh(){Promise.all([sb.from('production_plans').select('*'),sb.from('production_schedule_items').select('*').order('sort_order'),sb.from('production_crew_assignments').select('*'),sb.from('production_equipment_allocations').select('*'),sb.from('production_vehicles').select('*').order('name'),sb.from('production_vehicle_assignments').select('*'),sb.from('production_staff').select('*').eq('active',true).order('name'),sb.from('production_schedule_assignees').select('*')]).then(function(r){var er=r.find(function(x){return x.error;});if(er){showErr(er.error.message);return;}C.productionPlans=r[0].data||[];C.productionSchedule=r[1].data||[];C.productionCrew=r[2].data||[];C.productionAllocations=r[3].data||[];C.productionVehicles=r[4].data||[];C.productionVehicleAssignments=r[5].data||[];C.productionStaff=r[6].data||[];C.productionScheduleAssignees=r[7].data||[];renderProduction();}).catch(function(e){showErr(e.message||String(e));});}
