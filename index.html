@@ -759,7 +759,7 @@ function productionSaveVehicleAvailability(vehicleId){
  var notes=(document.getElementById('pvaNotes_'+sid(vehicleId))||{}).value||null;
  if(status==='limited'&&(!from||!until)){showErr('Enter both available-from and available-until times for limited availability.');return;}
  if(status==='unconfirmed'){
-  sb.from('production_vehicle_availability').delete().eq('vehicle_id',vehicleId).eq('availability_date',productionPlannerDate).then(function(r){if(r.error)throw r.error;C.productionVehicleAvailability=C.productionVehicleAvailability.filter(function(x){return !(sid(x.vehicle_id)===sid(vehicleId)&&x.availability_date===productionPlannerDate);});}).catch(function(e){showErr('Could not reset vehicle availability: '+(e.message||String(e));});
+  sb.from('production_vehicle_availability').delete().eq('vehicle_id',vehicleId).eq('availability_date',productionPlannerDate).then(function(r){if(r.error)throw r.error;C.productionVehicleAvailability=C.productionVehicleAvailability.filter(function(x){return !(sid(x.vehicle_id)===sid(vehicleId)&&x.availability_date===productionPlannerDate);});}).catch(function(e){showErr('Could not reset vehicle availability: '+(e.message||String(e)));});
   return;
  }
  var payload={vehicle_id:vehicleId,availability_date:productionPlannerDate,availability_status:status,available_from:status==='limited'?from:null,available_until:status==='limited'?until:null,notes:notes,updated_at:new Date().toISOString()};
@@ -767,7 +767,7 @@ function productionSaveVehicleAvailability(vehicleId){
   if(r.error)throw r.error;
   var ix=C.productionVehicleAvailability.findIndex(function(x){return sid(x.vehicle_id)===sid(vehicleId)&&x.availability_date===productionPlannerDate;});
   if(ix>=0)C.productionVehicleAvailability[ix]=r.data;else C.productionVehicleAvailability.push(r.data);
- }).catch(function(e){showErr('Could not save vehicle availability: '+(e.message||String(e));});
+ }).catch(function(e){showErr('Could not save vehicle availability: '+(e.message||String(e)));});
 }
 
 function productionPlannerRenderDay(){
