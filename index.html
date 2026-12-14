@@ -738,6 +738,19 @@ function productionSaveStaffAvailability(staffId){
  }).catch(function(err){showErr('Could not save crew availability: '+(err.message||String(err)));});
 }
 
+function productionAddVehicleToPlanner(){
+ var name=productionPrompt('Vehicle name (example: Alex Vehicle)');if(!name)return;name=name.trim();if(!name)return;
+ var existing=C.productionVehicles.find(function(v){return v.name.toLowerCase()===name.toLowerCase();});
+ if(existing){showErr('A vehicle with that name already exists.');return;}
+ var type=productionPrompt('Vehicle type: van, pickup, box_truck, suv, car, trailer, other','car')||'other';
+ var ownership=productionPrompt('Ownership: company, personal, rental','personal')||'personal';
+ var owner=productionPrompt('Owner or rental provider (optional)')||'';
+ sb.from('production_vehicles').insert({name:name,vehicle_type:type.toLowerCase().replace(/\\s+/g,'_'),ownership_type:ownership.toLowerCase(),owner_or_provider:owner||null,active:true}).select().single().then(function(r){
+  if(r.error)throw r.error;
+  C.productionVehicles.push(r.data);C.productionVehicles.sort(function(a,b){return a.name.localeCompare(b.name);});renderProduction();
+ }).catch(function(e){showErr('Could not add vehicle: '+(e.message||String(e)));});
+}
+
 function productionPlannerRenderDay(){
  var dated=C.events.filter(function(e){return e.status!=='cancelled'&&String(e.date||'')===productionPlannerDate;}).sort(function(a,b){return String(a.time||'').localeCompare(String(b.time||''));});
  var dateLabel=productionPlannerDate?new Date(productionPlannerDate+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}):'Choose a production date';
@@ -761,9 +774,9 @@ function productionPlannerRenderDay(){
   html+='<div style="padding:10px 0;border-top:1px solid var(--border)"><div style="font-size:13px;font-weight:650;margin-bottom:7px">'+esc(p.name)+'</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px"><label style="grid-column:1/-1">Availability<select id="pavStatus_'+pid+'" onchange="var w=document.getElementById(\'pavTimes_'+pid+'\');if(w)w.style.display=this.value===\'limited\'?\'grid\':\'none\';productionSaveStaffAvailability(\''+pid+'\')"><option value="unconfirmed" '+(st==='unconfirmed'?'selected':'')+'>Not yet confirmed</option><option value="available" '+(st==='available'?'selected':'')+'>Available</option><option value="unavailable" '+(st==='unavailable'?'selected':'')+'>Unavailable</option><option value="limited" '+(st==='limited'?'selected':'')+'>Limited availability</option></select></label><div id="pavTimes_'+pid+'" style="grid-column:1/-1;display:'+(st==='limited'?'grid':'none')+';grid-template-columns:repeat(2,minmax(0,1fr));gap:7px"><label>Available from<input id="pavFrom_'+pid+'" type="time" value="'+esc(av.available_from||'')+'"></label><label>Available until<input id="pavUntil_'+pid+'" type="time" value="'+esc(av.available_until||'')+'"></label></div><label style="grid-column:1/-1">Notes<input id="pavNotes_'+pid+'" value="'+esc(av.notes||'')+'" placeholder="Optional availability notes"></label></div></div>';
  });
  html+='<div style="font-size:11px;color:var(--muted);margin-top:8px">Availability is recorded for the selected production date. Unconfirmed crew are not assumed available.</div><div style="font-weight:700;margin:18px 0 10px">Vehicle pool</div>';
- if(!vehicles.length)html+='<div style="font-size:13px;color:var(--muted)">No vehicles in the directory yet. Add vehicles in event Logistics.</div>';
+ if(!vehicles.length)html+='<div style="font-size:13px;color:var(--muted)">No vehicles in the directory yet.</div>';
  vehicles.forEach(function(v){html+='<div style="padding:7px 0;border-top:1px solid var(--border)"><div style="font-size:13px;font-weight:600">'+esc(v.name)+'</div><div style="font-size:11px;color:var(--muted)">'+esc((v.ownership_type||'').replace('_',' '))+' · '+esc((v.vehicle_type||'').replace('_',' '))+(v.capacity_notes?' · '+esc(v.capacity_notes):'')+'</div></div>';});
- html+='<div style="font-size:11px;color:var(--muted);margin-top:8px">Date-specific availability and drivers will be collected next.</div></div></div>';
+ html+='<button class="btn btn-sm btn-outline" style="margin-top:10px" onclick="productionAddVehicleToPlanner()">+ Add Vehicle</button><div style="font-size:11px;color:var(--muted);margin-top:8px">Vehicles added here are saved to the permanent directory for future production dates.</div></div></div>';
  html+='<div class="card" style="padding:14px"><div style="font-weight:700">Planning inputs still needed</div><div style="font-size:12px;color:var(--muted);margin-top:5px">Add the full address, load-in and end times, and production notes for each event. Existing equipment is read from the event record. We will add editing of equipment requirements and daily crew/vehicle availability in the next pass.</div></div>';
  return html;
 }
