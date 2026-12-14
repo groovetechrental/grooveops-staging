@@ -734,7 +734,7 @@ function productionSaveStaffAvailability(staffId){
   var ix=C.productionStaffAvailability.findIndex(function(x){return sid(x.staff_id)===sid(staffId)&&x.availability_date===productionPlannerDate;});
   if(ix>=0)C.productionStaffAvailability[ix]=r.data;else C.productionStaffAvailability.push(r.data);
   renderProduction();
- }).catch(function(err){showErr('Could not save crew availability: '+(err.message||String(err));});
+ }).catch(function(err){showErr('Could not save crew availability: '+(err.message||String(err)));});
 }
 
 function productionPlannerRenderDay(){
