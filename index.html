@@ -506,6 +506,7 @@ function loadAll(){
     sb.from('production_equipment_allocations').select('*'),
     sb.from('production_vehicles').select('*').order('name'),
     sb.from('production_vehicle_assignments').select('*'),
+    sb.from('production_staff').select('*').eq('active',true).order('name'),
     sb.from('production_staff_availability').select('*')
   ]).then(function(r){
     var errs=r.filter(function(x){return x.error;}).map(function(x){return x.error.message;});
@@ -517,7 +518,7 @@ function loadAll(){
     C.interactions=r[12].data||[];
     C.hwItems=r[13].data||[];C.hwCategories=r[14].data||[];C.hwScenes=r[15].data||[];
     C.productionPlans=r[16].data||[];C.productionSchedule=r[17].data||[];C.productionCrew=r[18].data||[];
-    C.productionAllocations=r[19].data||[];C.productionVehicles=r[20].data||[];C.productionVehicleAssignments=r[21].data||[];C.productionStaffAvailability=r[22].data||[];
+    C.productionAllocations=r[19].data||[];C.productionVehicles=r[20].data||[];C.productionVehicleAssignments=r[21].data||[];C.productionStaff=r[22].data||[];C.productionStaffAvailability=r[23].data||[];
   });
 }
 
