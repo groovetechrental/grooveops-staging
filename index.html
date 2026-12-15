@@ -506,7 +506,7 @@ function loadAll(){
     sb.from('production_equipment_allocations').select('*'),
     sb.from('production_vehicles').select('*').order('name'),
     sb.from('production_vehicle_assignments').select('*'),
-    sb.from('production_staff').select('*').eq('active',true).order('name'),
+    sb.from('production_staff').select('*').order('name'),
     sb.from('production_staff_availability').select('*'),
     sb.from('production_vehicle_availability').select('*')
   ]).then(function(r){
@@ -739,6 +739,29 @@ function productionSaveStaffAvailability(staffId){
  }).catch(function(err){showErr('Could not save crew availability: '+(err.message||String(err)));});
 }
 
+function productionAddStaffMember(){
+ var name=productionPrompt('New crew member name');if(!name)return;name=name.trim();if(!name)return;
+ var existing=C.productionStaff.find(function(x){return x.name.toLowerCase()===name.toLowerCase();});
+ if(existing){if(existing.active===false){showErr('That crew member is archived. Restore them from the crew directory first.');return;}showErr('That crew member is already in the directory.');return;}
+ sb.from('production_staff').insert({name:name,active:true}).select().single().then(function(r){
+  if(r.error)throw r.error;C.productionStaff.push(r.data);C.productionStaff.sort(function(a,b){return a.name.localeCompare(b.name);});renderProduction();
+ }).catch(function(e){showErr('Could not add crew member: '+(e.message||String(e)));});
+}
+function productionManageStaff(){
+ var active=C.productionStaff.filter(function(x){return x.active!==false;}).sort(function(a,b){return a.name.localeCompare(b.name);});
+ if(!active.length){showErr('There are no active crew members to remove.');return;}
+ var choices=active.map(function(x,i){return (i+1)+'. '+x.name;}).join('\\n');
+ var n=parseInt(productionPrompt('Enter the number of the crew member to remove from the selectable list. Existing production records will be preserved.\\n\\n'+choices));
+ var person=active[n-1];if(!person)return;
+ if(!confirm('Remove '+person.name+' from the active crew list? They will no longer appear as selectable crew, but existing assignments will be preserved.'))return;
+ sb.from('production_staff').update({active:false}).eq('id',person.id).then(function(r){
+  if(r.error)throw r.error;
+  C.productionStaff=C.productionStaff.map(function(x){return sid(x.id)===sid(person.id)?Object.assign({},x,{active:false}):x;});
+  sb.from('production_staff_availability').delete().eq('staff_id',person.id).then(function(del){if(del.error)console.warn('Could not clear future availability:',del.error.message);});
+  renderProduction();
+ }).catch(function(e){showErr('Could not remove crew member: '+(e.message||String(e)));});
+}
+
 function productionAddVehicleToPlanner(){
  var name=productionPrompt('Vehicle name (example: Alex Vehicle)');if(!name)return;name=name.trim();if(!name)return;
  var existing=C.productionVehicles.find(function(v){return v.name.toLowerCase()===name.toLowerCase();});
@@ -795,7 +818,7 @@ function productionPlannerRenderDay(){
   else html+='<div style="font-size:12px;color:var(--muted)">No equipment listed on this event.</div>';
   html+='</div><label style="display:block;margin-top:9px">Production notes<textarea id="pdeNotes_'+id+'" rows="2" placeholder="Setup requirements, venue restrictions, special instructions…">'+esc(e.production_notes||'')+'</textarea></label><div style="display:flex;gap:8px;align-items:center;margin-top:9px;flex-wrap:wrap"><button id="pdeSave_'+id+'" class="btn btn-sm" onclick="productionSaveEventDetails(\''+id+'\')">Save event details</button><button class="btn btn-sm btn-outline" onclick="openProductionEvent(\''+id+'\')">Open event workspace</button><span style="font-size:11px;color:var(--muted)">'+esc(e.type||'')+'</span></div></div>';
  });
- html+='</div><div class="card" style="padding:14px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><div><div style="font-weight:700;margin-bottom:8px">Crew available for this day</div>';
+ html+='</div><div class="card" style="padding:14px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><div><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div style="font-weight:700">Crew available for this day</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm btn-outline" onclick="productionAddStaffMember()">+ New Crew Member</button><button class="btn btn-sm btn-outline" onclick="productionManageStaff()">Manage Crew</button></div></div>';
  var dayCrew=C.productionStaffAvailability.filter(function(x){return x.availability_date===productionPlannerDate;}).filter(function(x){return crew.some(function(p){return sid(p.id)===sid(x.staff_id);});});
  if(!dayCrew.length)html+='<div style="font-size:12px;color:var(--muted);margin-bottom:9px">No crew added yet.</div>';
  dayCrew.forEach(function(av){
@@ -841,9 +864,9 @@ function renderProduction(){
   html+='</tbody></table></div><div style="margin-top:12px;color:var(--muted);font-size:12px">Daily Planner is the coordination layer. Individual event workspaces remain available for detailed run-of-show and production records.</div>';
   document.getElementById('mc').innerHTML=html;
 }
-function productionRefresh(){Promise.all([sb.from('production_plans').select('*'),sb.from('production_schedule_items').select('*').order('sort_order'),sb.from('production_crew_assignments').select('*'),sb.from('production_equipment_allocations').select('*'),sb.from('production_vehicles').select('*').order('name'),sb.from('production_vehicle_assignments').select('*'),sb.from('production_staff').select('*').eq('active',true).order('name'),sb.from('production_schedule_assignees').select('*'),sb.from('production_staff_availability').select('*'),sb.from('production_vehicle_availability').select('*')]).then(function(r){var er=r.find(function(x){return x.error;});if(er){showErr(er.error.message);return;}C.productionPlans=r[0].data||[];C.productionSchedule=r[1].data||[];C.productionCrew=r[2].data||[];C.productionAllocations=r[3].data||[];C.productionVehicles=r[4].data||[];C.productionVehicleAssignments=r[5].data||[];C.productionStaff=r[6].data||[];C.productionScheduleAssignees=r[7].data||[];C.productionStaffAvailability=r[8].data||[];C.productionVehicleAvailability=r[9].data||[];renderProduction();}).catch(function(e){showErr(e.message||String(e));});}
+function productionRefresh(){Promise.all([sb.from('production_plans').select('*'),sb.from('production_schedule_items').select('*').order('sort_order'),sb.from('production_crew_assignments').select('*'),sb.from('production_equipment_allocations').select('*'),sb.from('production_vehicles').select('*').order('name'),sb.from('production_vehicle_assignments').select('*'),sb.from('production_staff').select('*').order('name'),sb.from('production_schedule_assignees').select('*'),sb.from('production_staff_availability').select('*'),sb.from('production_vehicle_availability').select('*')]).then(function(r){var er=r.find(function(x){return x.error;});if(er){showErr(er.error.message);return;}C.productionPlans=r[0].data||[];C.productionSchedule=r[1].data||[];C.productionCrew=r[2].data||[];C.productionAllocations=r[3].data||[];C.productionVehicles=r[4].data||[];C.productionVehicleAssignments=r[5].data||[];C.productionStaff=r[6].data||[];C.productionScheduleAssignees=r[7].data||[];C.productionStaffAvailability=r[8].data||[];C.productionVehicleAvailability=r[9].data||[];renderProduction();}).catch(function(e){showErr(e.message||String(e));});}
 function openProductionEvent(eventId){productionEventId=eventId;productionSection='overview';productionEnsurePlan(eventId).then(function(){return productionLoadSchedulePeople();}).then(function(){renderProductionWorkspace();}).catch(function(e){showErr('Could not open production workspace: '+(e.message||String(e)));});}
-function productionLoadSchedulePeople(){return Promise.all([sb.from('production_staff').select('id,name,active').eq('active',true).order('name'),sb.from('production_schedule_assignees').select('schedule_item_id,staff_id')]).then(function(r){var er=r.find(function(x){return x.error;});if(er)throw er.error;C.productionStaff=r[0].data||[];C.productionScheduleAssignees=r[1].data||[];});}
+function productionLoadSchedulePeople(){return Promise.all([sb.from('production_staff').select('id,name,active').order('name'),sb.from('production_schedule_assignees').select('schedule_item_id,staff_id')]).then(function(r){var er=r.find(function(x){return x.error;});if(er)throw er.error;C.productionStaff=r[0].data||[];C.productionScheduleAssignees=r[1].data||[];});}
 function productionSectionButton(key,label){return '<button type="button" class="btn btn-sm '+(productionSection===key?'':'btn-outline')+'" onclick="productionSection=\''+key+'\';renderProductionWorkspace()">'+label+'</button>';}
 function renderProductionWorkspace(){
  var e=findEv(productionEventId),p=productionPlanFor(productionEventId);if(!e||!p){renderProduction();return;}
@@ -888,7 +911,7 @@ function renderProductionWorkspace(){
 }
 function productionUpdatePlan(field,value){var p=productionPlanFor(productionEventId);var u={};u[field]=value;u.updated_at=new Date().toISOString();sb.from('production_plans').update(u).eq('id',p.id).select().single().then(function(r){if(r.error){showErr(r.error.message);return;}Object.assign(p,r.data);renderProductionWorkspace();}).catch(function(e){showErr(e.message||String(e));});}
 function productionPrompt(label,placeholder){return prompt(label,placeholder||'');}
-function productionShowScheduleForm(){var f=document.getElementById('productionScheduleForm');if(f)f.style.display='block';var box=document.getElementById('psStaffPicker');if(box)box.innerHTML='<div style="color:var(--muted);font-size:12px">Loading staff…</div>';sb.from('production_staff').select('*').eq('active',true).order('name').then(function(r){if(r.error){if(box)box.innerHTML='<div style="color:var(--accent2)">Could not load staff: '+esc(r.error.message)+'</div>';return;}C.productionStaff=r.data||[];productionRenderStaffPicker([]);}).catch(function(e){if(box)box.innerHTML='<div style="color:var(--accent2)">'+esc(e.message||String(e))+'</div>';});}
+function productionShowScheduleForm(){var f=document.getElementById('productionScheduleForm');if(f)f.style.display='block';var box=document.getElementById('psStaffPicker');if(box)box.innerHTML='<div style="color:var(--muted);font-size:12px">Loading staff…</div>';sb.from('production_staff').select('*').order('name').then(function(r){if(r.error){if(box)box.innerHTML='<div style="color:var(--accent2)">Could not load staff: '+esc(r.error.message)+'</div>';return;}C.productionStaff=r.data||[];productionRenderStaffPicker([]);}).catch(function(e){if(box)box.innerHTML='<div style="color:var(--accent2)">'+esc(e.message||String(e))+'</div>';});}
 function productionRenderStaffPicker(selected){var box=document.getElementById('psStaffPicker');if(!box)return;var ids=(selected||[]).map(String);if(!C.productionStaff.length){box.innerHTML='<div style="color:var(--muted);font-size:12px">No active staff found. Use + Add person to create one.</div>';return;}box.innerHTML=C.productionStaff.map(function(st){return '<label class="ps-staff-option" data-staff-name="'+esc(st.name.toLowerCase())+'" style="display:flex;align-items:center;gap:9px;padding:7px 5px;cursor:pointer;border-bottom:1px solid var(--border)"><input type="checkbox" class="ps-staff-check" value="'+sid(st.id)+'" '+(ids.indexOf(sid(st.id))>=0?'checked':'')+' onchange="productionUpdateStaffCount()"><span>'+esc(st.name)+'</span></label>';}).join('');productionUpdateStaffCount();productionFilterStaff();}
 function productionSelectedStaffIds(){return Array.from(document.querySelectorAll('#psStaffPicker .ps-staff-check:checked')).map(function(x){return x.value;});}
 function productionUpdateStaffCount(){var el=document.getElementById('psStaffCount');if(el)el.textContent=productionSelectedStaffIds().length+' selected';}
